@@ -140,6 +140,7 @@ export function mapStudyToDisplay(s: any, st: any, antiAnnul: Record<string, any
     status: s.status,
     created_at: s.created_at,
     signed_at: s.signed_at,
+    expires_at: s.expires_at || null,
     study_data: s.study_data,
     deposit_amount: s.deposit_amount || 0,
     deposit_paid: s.deposit_paid || false,

@@ -24,6 +24,7 @@ export interface Study {
   status: "draft" | "sent" | "signed" | "cancelled";
   created_at: string;
   signed_at: string | null;
+  expires_at?: string | null;
   study_data: StudyData | null; // ✅ Updated type
   deposit_amount: number;
   deposit_paid: boolean;

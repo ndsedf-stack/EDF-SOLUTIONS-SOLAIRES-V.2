@@ -347,12 +347,17 @@ export const FileUpload: React.FC<FileUploadProps> = ({
                   </label>
                   <input
                     type="number"
-                    step="0.1"
+                    step="0.525"
                     name="puissanceInstallee"
                     value={formData.puissanceInstallee}
                     onChange={handleInputChange}
                     className="w-full bg-transparent text-2xl sm:text-3xl font-black text-emerald-600 outline-none"
                   />
+                  <div className="text-[9px] text-zinc-500 font-bold mt-1">
+                    {safeParseFloat(formData.puissanceInstallee) > 0
+                      ? `${Math.round(safeParseFloat(formData.puissanceInstallee) / 0.525)} panneaux × 525 Wc`
+                      : "Panneaux 525 Wc"}
+                  </div>
                 </div>
                 <div className="bg-black/40 border border-zinc-800 p-3 sm:p-5 rounded-xl sm:rounded-2xl">
                   <label className="text-[8px] sm:text-[9px] font-bold text-emerald-500 uppercase block mb-1 italic">

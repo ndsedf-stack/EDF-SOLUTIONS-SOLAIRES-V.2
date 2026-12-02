@@ -145,6 +145,11 @@ export const StudyCardPremium: React.FC<StudyCardPremiumProps> = ({
     ? (isCash ? 'cash' : 'financement')
     : 'prospection';
 
+  const isExpired =
+    study.status !== "signed" &&
+    ((study.expires_at && new Date(study.expires_at).getTime() <= Date.now()) ||
+      (!study.expires_at && (study.diffDays || 0) >= 7));
+
   return (
     <div className="group relative mb-4">
       {/* Bordure lumineuse dynamique (Subtile) */}
@@ -198,6 +203,13 @@ export const StudyCardPremium: React.FC<StudyCardPremiumProps> = ({
             {study.rib_sent && (
               <span className="px-2 py-0.5 bg-blue-500/20 text-blue-400 border border-blue-500/30 rounded text-[10px] font-black uppercase">
                 📄 RIB OK
+              </span>
+            )}
+
+            {/* BADGE EXPIRÉE */}
+            {isExpired && (
+              <span className="px-2 py-0.5 bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded text-[10px] font-black uppercase">
+                ⏳ EXPIRÉE
               </span>
             )}
 
@@ -411,16 +423,20 @@ export const StudyCardPremium: React.FC<StudyCardPremiumProps> = ({
           <div className="flex flex-row lg:flex-col gap-2 border-l border-white/5 pl-4 ml-4">
              <button
                onClick={() => {
-                // ✅ Utiliser l'origine actuelle du navigateur au lieu de la variable d'environnement
+                // ✅ Ouvrir l'étude avec accès conseiller (?sentinel=1) pour consulter même les études expirées/signées
                 const baseUrl = typeof window !== 'undefined' ? window.location.origin : '';
                 if (baseUrl) {
-                  window.open(`${baseUrl}/guest/${study.id}`, "_blank");
+                  window.open(`${baseUrl}/guest/${study.id}?sentinel=1`, "_blank");
                 } else {
                   console.error("❌ Impossible d'ouvrir l'étude : URL de base introuvable");
                 }
                }}
-               className="p-2.5 rounded-xl bg-white/5 border border-white/10 text-slate-400 hover:text-white hover:bg-white/10 transition-all active:scale-95"
-               title="Voir Document"
+               className={`p-2.5 rounded-xl border transition-all active:scale-95 ${
+                 isExpired
+                   ? "bg-amber-500/15 border-amber-500/40 text-amber-300 hover:text-amber-200 hover:bg-amber-500/25"
+                   : "bg-white/5 border-white/10 text-slate-400 hover:text-white hover:bg-white/10"
+               }`}
+               title={isExpired ? "Ouvrir l'étude expirée (accès conseiller)" : "Voir l'étude (accès conseiller)"}
              >
                <LucideActivity className="w-4 h-4" />
              </button>

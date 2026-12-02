@@ -349,7 +349,7 @@ const ParamCard = ({
               setValue(parseFloat(e.target.value) || 0);
             }
           }}
-          placeholder={required ? "ex: 3.5" : undefined}
+          placeholder={required ? "ex: 6.3" : undefined}
           className={`bg-transparent text-2xl font-bold outline-none w-full appearance-none m-0 p-0 leading-none ${
             isEmpty ? "text-red-400 placeholder-red-900" : "text-white placeholder-slate-700"
           }`}
@@ -364,14 +364,14 @@ const ParamCard = ({
         {!disabled && value !== "" && (
           <div className="flex flex-col gap-0.5 absolute right-0 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 transition-opacity bg-black/60 p-1 rounded border border-white/10">
             <button
-              onClick={() => setValue(parseFloat(((value as number) + step).toFixed(2)))}
+              onClick={() => setValue(parseFloat(((value as number) + step).toFixed(3)))}
               className="text-slate-500 hover:text-white"
             >
               <ChevronUp size={16} />
             </button>
             <button
               onClick={() =>
-                setValue(parseFloat(Math.max(min, (value as number) - step).toFixed(2)))
+                setValue(parseFloat(Math.max(min, (value as number) - step).toFixed(3)))
               }
               className="text-slate-500 hover:text-white"
             >
@@ -3422,7 +3422,7 @@ export const ResultsDashboard: React.FC<ResultsDashboardProps> = ({
         installCost: installCost || 18799,
         cashApport: cashApport || 0,
         elecPrice: electricityPrice || 0.25,
-        installedPower: installedPower || 3.5,
+        installedPower: installedPower || 3.15,
         projectionYears,
         py: projectionYears,
         mode: "financing",
@@ -4008,11 +4008,15 @@ Expire le: ${expiresAt.toLocaleDateString("fr-FR")}
                     value={installedPower}
                     setValue={setInstalledPower}
                     onChangeRaw={setInstalledPower}
-                    step={0.1}
+                    step={0.525}
                     unit="kWc"
                     required={true}
                     icon={<Zap size={14} className="text-blue-500" />}
-                    sublabel="Puissance des panneaux"
+                    sublabel={
+                      installedPower && Number(installedPower) > 0
+                        ? `${Math.round(Number(installedPower) / 0.525)} panneaux × 525 Wc`
+                        : "Panneaux 525 Wc"
+                    }
                   />
 
                   <ParamCard

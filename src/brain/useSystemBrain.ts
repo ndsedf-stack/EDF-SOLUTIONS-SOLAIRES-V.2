@@ -110,7 +110,7 @@ export function useSystemBrain() {
       const studiesPromise = fetchWithTimeout(supabase
         .from("studies")
         .select(`
-            id, client_id, status, created_at, signed_at, study_data,
+            id, client_id, status, created_at, signed_at, expires_at, study_data,
             deposit_amount, deposit_paid, deposit_paid_at, has_deposit,
             payment_type, payment_mode, cash_apport,
             total_price: install_cost, financing_mode, contract_secured, cancellation_deadline,

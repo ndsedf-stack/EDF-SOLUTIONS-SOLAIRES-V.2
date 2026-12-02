@@ -54,7 +54,7 @@ import {
   ResponsiveContainer,
 } from "recharts";
 import { createClient } from "@supabase/supabase-js";
-import { useParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import GarantiesComparativeTable from "./GarantiesComparativeTable";
 
 // ⚙️ CONFIGURATION
@@ -170,8 +170,69 @@ export default function GuestView() {
   const [tableMode, setTableMode] = useState<"annuel" | "mensuel">("mensuel");
   const [showDetails, setShowDetails] = useState(false);
   const { token } = useParams<{ token: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
   const studyId = token; // ✅ ALIAS pour compatibilité avec le reste du code
   const [isSigned, setIsSigned] = useState(false);
+  // 🔑 ACCÈS CONSEILLER aux études périmées / signées
+  // Déverrouillage automatique depuis Revenue Sentinel Registre (?sentinel=1 + session auth)
+  // OU saisie manuelle du code (VITE_GUEST_ADMIN_CODE ou fallback "EDF525")
+  const ADMIN_STORAGE_KEY = "guest_admin_unlocked";
+  const DEFAULT_ADMIN_CODE = "EDF525";
+  const isSentinelLink = searchParams.get("sentinel") === "1";
+
+  const hasSentinelSession = () => {
+    try {
+      return localStorage.getItem("dashboard_auth_token") === "valid_session_secured";
+    } catch {
+      return false;
+    }
+  };
+
+  const [adminUnlocked, setAdminUnlocked] = useState<boolean>(() => {
+    try {
+      if (localStorage.getItem(ADMIN_STORAGE_KEY) === "1") return true;
+      if (isSentinelLink && hasSentinelSession()) return true;
+      return false;
+    } catch {
+      return false;
+    }
+  });
+  const [adminCode, setAdminCode] = useState("");
+  const [adminError, setAdminError] = useState(false);
+  const [showAdminForm, setShowAdminForm] = useState(false);
+
+  const handleAdminUnlock = (e: React.FormEvent) => {
+    e.preventDefault();
+    const expected = String(
+      import.meta.env.VITE_GUEST_ADMIN_CODE || DEFAULT_ADMIN_CODE
+    ).trim();
+    if (adminCode.trim().toUpperCase() === expected.toUpperCase()) {
+      try {
+        localStorage.setItem(ADMIN_STORAGE_KEY, "1");
+      } catch {}
+      setAdminUnlocked(true);
+      setAdminError(false);
+      setShowAdminForm(false);
+      setAdminCode("");
+    } else {
+      setAdminError(true);
+    }
+  };
+
+  const handleAdminLock = () => {
+    try {
+      localStorage.removeItem(ADMIN_STORAGE_KEY);
+    } catch {}
+    if (isSentinelLink) {
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete("sentinel");
+      setSearchParams(nextParams, { replace: true });
+    }
+    setAdminUnlocked(false);
+    setShowAdminForm(false);
+    setAdminCode("");
+    setAdminError(false);
+  };
 
   useEffect(() => {
     const loadStudy = async () => {
@@ -214,18 +275,30 @@ export default function GuestView() {
           setIsSigned(true);
         }
 
-        // 👁️ TRACKING DE LA VUE
-        try {
-          // 1. Incrémenter opened_count
-          await supabase.rpc('increment_opened_count', { study_uuid: data.id });
-          
-          // 2. Logger l'événement
-          await supabase.from("tracking_events").insert({
-            study_id: data.id,
-            event_type: "view_study",
-          });
-        } catch (e) {
-          console.error("View tracking error:", e);
+        // 👁️ TRACKING DE LA VUE (ignoré en consultation conseiller depuis Revenue Sentinel)
+        const isAdvisorConsultation =
+          (isSentinelLink && hasSentinelSession()) ||
+          (() => {
+            try {
+              return localStorage.getItem(ADMIN_STORAGE_KEY) === "1";
+            } catch {
+              return false;
+            }
+          })();
+
+        if (!isAdvisorConsultation) {
+          try {
+            // 1. Incrémenter opened_count
+            await supabase.rpc('increment_opened_count', { study_uuid: data.id });
+            
+            // 2. Logger l'événement
+            await supabase.from("tracking_events").insert({
+              study_id: data.id,
+              event_type: "view_study",
+            });
+          } catch (e) {
+            console.error("View tracking error:", e);
+          }
         }
 
         setStudy(data);
@@ -256,7 +329,9 @@ export default function GuestView() {
       return Math.max(0, Math.floor(difference / 1000));
     };
 
-    setTimeLeft(calculateTimeLeft());
+    const initial = calculateTimeLeft();
+    setTimeLeft(initial);
+    if (initial === 0) setIsExpired(true); // ⚡ blocage immédiat si déjà périmé
 
     const timer = setInterval(() => {
       const remaining = calculateTimeLeft();
@@ -482,12 +557,56 @@ export default function GuestView() {
     panelsPrice = totalTTC - installLaborPrice;
   }
 
+  const PANEL_POWER_W = 525;
+  const PANEL_POWER_KWC = PANEL_POWER_W / 1000;
+
   const panelCount =
     safeData.installedPower > 0
-      ? Math.round(safeData.installedPower / 0.5)
+      ? Math.round(safeData.installedPower / PANEL_POWER_KWC)
       : 12;
 
-  if (isExpired) {
+  // ⚡ Puissance affichée = nombre de panneaux × 525 Wc (valeur exacte)
+  const displayedPowerKwc = Math.round(panelCount * PANEL_POWER_KWC * 1000) / 1000;
+
+  const renderAdvisorUnlockControls = () => (
+    !showAdminForm ? (
+      <button
+        id="guest-admin-toggle"
+        type="button"
+        onClick={() => setShowAdminForm(true)}
+        className="mt-10 text-[11px] text-white/30 hover:text-white/70 transition-colors underline underline-offset-4"
+      >
+        🔑 Accès conseiller
+      </button>
+    ) : (
+      <form onSubmit={handleAdminUnlock} className="mt-10 flex flex-col items-center gap-3">
+        <input
+          id="guest-admin-code"
+          type="password"
+          autoFocus
+          value={adminCode}
+          onChange={(e) => {
+            setAdminCode(e.target.value);
+            setAdminError(false);
+          }}
+          placeholder="Code conseiller"
+          className="w-56 bg-white/5 border border-white/15 rounded-xl px-4 py-2.5 text-center text-sm text-white placeholder-white/30 focus:outline-none focus:border-blue-500/60"
+        />
+        <button
+          id="guest-admin-submit"
+          type="submit"
+          className="w-56 bg-blue-600 hover:bg-blue-500 rounded-xl px-4 py-2.5 text-sm font-bold transition-colors"
+        >
+          Déverrouiller
+        </button>
+        {adminError && (
+          <p className="text-red-400 text-xs">Code incorrect</p>
+        )}
+      </form>
+    )
+  );
+
+  if (isExpired && !adminUnlocked) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-black text-white p-8">
         <div className="max-w-xl text-center">
@@ -501,12 +620,15 @@ export default function GuestView() {
           <p className="text-white/40 text-sm mt-6">
             Merci de contacter votre conseiller pour actualiser l'offre.
           </p>
+
+          {/* 🔑 Accès conseiller (discret) */}
+          {renderAdvisorUnlockControls()}
         </div>
       </div>
     );
   }
 
-  if (isSigned) {
+  if (isSigned && !adminUnlocked) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-black text-white p-8">
         <div className="max-w-xl text-center">
@@ -520,6 +642,9 @@ export default function GuestView() {
           <p className="text-white/40 text-sm mt-6">
             Vous serez contacté prochainement pour la suite.
           </p>
+
+          {/* 🔑 Accès conseiller (discret) */}
+          {renderAdvisorUnlockControls()}
         </div>
       </div>
     );
@@ -528,6 +653,30 @@ export default function GuestView() {
   return (
     <div className="min-h-screen bg-[#020202] text-white p-4 sm:p-6 md:p-8 lg:p-10">
       <div className="w-full max-w-[1600px] mx-auto">
+        {/* 🔓 BANDEAU MODE CONSEILLER (visible uniquement quand l'étude est expirée ou signée) */}
+        {adminUnlocked && (isExpired || isSigned) && (
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs">
+            <div className="flex items-center gap-2 font-bold">
+              <span>🔓</span>
+              <span>
+                Mode Conseiller — Cette étude est{" "}
+                {isSigned && isExpired
+                  ? "signée et expirée"
+                  : isSigned
+                  ? "signée"
+                  : "expirée"}{" "}
+                (verrouillée côté client)
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleAdminLock}
+              className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white font-bold text-[11px] transition-colors"
+            >
+              Verrouiller (vue client)
+            </button>
+          </div>
+        )}
         {/* HEADER */}
         <div className="flex justify-between items-start mb-8">
           <div className="text-xl font-black italic text-white/20 uppercase">
@@ -563,12 +712,12 @@ export default function GuestView() {
                   <Sun className="w-6 h-6 text-blue-400" />
                 </div>
                 <span className="text-3xl lg:text-4xl font-black text-white leading-none">
-                  {Math.round(safeData.installedPower / 0.5)}
+                  {panelCount}
                 </span>
                 <span className="text-[11px] font-bold uppercase tracking-widest text-blue-400 mt-2">
                   Panneaux
                 </span>
-                <span className="text-[10px] text-slate-400 mt-1">500 Wc / panneau</span>
+                <span className="text-[10px] text-slate-400 mt-1">525 Wc / panneau</span>
               </div>
 
               {/* Puissance installée */}
@@ -577,7 +726,7 @@ export default function GuestView() {
                   <Zap className="w-6 h-6 text-indigo-400" />
                 </div>
                 <span className="text-3xl lg:text-4xl font-black text-white leading-none">
-                  {safeData.installedPower.toLocaleString("fr-FR")}
+                  {displayedPowerKwc.toLocaleString("fr-FR", { maximumFractionDigits: 3 })}
                 </span>
                 <span className="text-[11px] font-bold uppercase tracking-widest text-indigo-400 mt-2">
                   kWc installés
@@ -1050,7 +1199,7 @@ export default function GuestView() {
                             Panneaux solaires
                           </h4>
                           <p className="text-xs font-semibold text-blue-400 mt-0.5 leading-tight">
-                            {panelCount}x modules photovoltaïques 500 Wc
+                            {panelCount}x modules photovoltaïques 525 Wc
                           </p>
                         </div>
                       </div>
